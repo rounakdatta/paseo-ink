@@ -2,6 +2,8 @@
 
 **An [Ink](https://get.ink) whiteboard beside any [Paseo](https://paseo.sh) chat. The chat's agent draws the system it is building on it: the parts and how they connect, the PR behind each part, and the lists it works through.**
 
+![An Ink board drawn by a chat's agent: frames of components, each with green chips for the PRs that built it](assets/01-board.png)
+
 Long design chats are hard to hold in your head. Tap **Canvas** above the message box, and the agent puts the system on a board beside the conversation and keeps it current as the work moves:
 
 - the components and how they connect, grouped into frames;
@@ -30,6 +32,8 @@ paseo plugin add github:rounakdatta/paseo-ink
 4. To ask about something on the board, circle it with Ink's **Ask** tool and type the question. It arrives in the chat, marked as coming from the board, and the agent answers on the board.
 
 To stop, tap **Turn the canvas off for this chat** in the pane. Archiving or deleting the chat turns its canvas off too. The board stays in your Ink account.
+
+![A design chat with the Canvas pill above the message box and the Canvas pane open beside it](assets/02-chat.png)
 
 In the desktop app the pane shows the live board. On a phone or in a web browser, the pane offers to open the board in Ink instead.
 

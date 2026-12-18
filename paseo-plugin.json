@@ -8,7 +8,10 @@
     }
   },
   "icon": "assets/icon.png",
-  "media": [],
+  "media": [
+    "assets/01-board.png",
+    "assets/02-chat.png"
+  ],
   "requirements": {
     "paseo": ">=0.21.5"
   }
