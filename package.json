@@ -1,0 +1,35 @@
+{
+  "name": "paseo-ink",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An Ink canvas beside any Paseo chat: the agent draws the system it builds, with a PR chip under each part and trackers for the lists it works through.",
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json",
+    "index.server.ts",
+    "index.client.tsx",
+    "server/",
+    "client/",
+    "shared/",
+    "types/",
+    "README.md",
+    "LICENSE",
+    "OVERVIEW.md",
+    "assets/"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@getpaseo/client": "0.21.5",
+    "@getpaseo/plugin": "0.21.5",
+    "@getpaseo/protocol": "0.21.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "~19.2.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0",
+    "zod": "^4.4.3"
+  }
+}

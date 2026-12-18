@@ -1,0 +1,15 @@
+{
+  "id": "ink",
+  "name": "Ink canvas",
+  "description": "An Ink canvas beside any chat: the agent draws the system it builds, with a PR chip under each part and trackers for the lists it works through.",
+  "translations": {
+    "zh-CN": {
+      "description": "在任意对话旁打开一块 Ink 画布：智能体把正在构建的系统画出来，每个部件下方附上它的 PR，并用清单追踪它处理的事项。"
+    }
+  },
+  "icon": "assets/icon.png",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.5"
+  }
+}
