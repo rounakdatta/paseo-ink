@@ -20,13 +20,13 @@ function labelFor(phase: CanvasState["phase"]): string {
   }
 }
 
-export function CanvasPill({ agentId, workspaceId }: PluginComposerPillItemProps) {
+export function CanvasPill({ agentId, workspaceId, layout: host }: PluginComposerPillItemProps) {
   const { state, failed } = useCanvas(agentId);
   const enable = useEnable();
   const layout = useWorkspaceLayout(workspaceId);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  useFollowChat(workspaceId, agentId, state);
+  useFollowChat(workspaceId, agentId, state, host.compact);
   // Until the daemon answers there is nothing to show; if it cannot answer, the pill still works.
   if (!state && !failed) return null;
   const phase = state?.phase ?? "off";

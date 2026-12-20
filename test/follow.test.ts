@@ -36,13 +36,23 @@ describe("the canvas follows the chat", () => {
     expect(planFollow(sideShowsA, input())).toEqual({ type: "show", tabId: boardB.id, paneId: "side" });
   });
 
-  it("moves the chat's board into that pane when it was put somewhere else", () => {
+  it("moves the chat's board into that pane when it is hidden somewhere else", () => {
     const elsewhere = { ...boardB, paneId: "third" };
+    const file = tab("t-file", "third", "paseo/file", { path: "a.ts" });
     const state = layoutState(
-      [pane("main", [chatA.id, chatB.id], chatB.id), pane("side", [boardA.id], boardA.id), pane("third", [elsewhere.id], elsewhere.id)],
-      [chatA, chatB, boardA, elsewhere],
+      [pane("main", [chatA.id, chatB.id], chatB.id), pane("side", [boardA.id], boardA.id), pane("third", [elsewhere.id, file.id], file.id)],
+      [chatA, chatB, boardA, elsewhere, file],
     );
     expect(planFollow(state, input())).toEqual({ type: "show", tabId: boardB.id, paneId: "side" });
+  });
+
+  it("leaves the chat's board where it is when it is already on show in a pane of its own", () => {
+    const own = { ...boardB, paneId: "third" };
+    const state = layoutState(
+      [pane("main", [chatA.id, chatB.id], chatB.id), pane("side", [boardA.id], boardA.id), pane("third", [own.id], own.id)],
+      [chatA, chatB, boardA, own],
+    );
+    expect(planFollow(state, input())).toEqual({ type: "none" });
   });
 
   it("does nothing when the chat's board is already in front", () => {

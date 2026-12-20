@@ -1,5 +1,4 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { z } from "zod";
 import { CUE_KIND, cueRow } from "./shared/cue";
 import { disableRpc } from "./shared/rpc";
 import { openCanvasPane, PANEL_ID } from "./client/canvas";
@@ -16,8 +15,6 @@ export default function ink(client: PluginClientContext) {
       icon: "PenTool",
       locations: ["workspace"],
       minWidth: 480,
-      // returnTo: the chat tab to give the focus back to once the board is on screen.
-      params: z.object({ returnTo: z.string().optional() }),
       // One card per workspace: opening it for another chat shows that chat's canvas in its place.
       identity: () => "canvas",
       Component: CanvasPanel,

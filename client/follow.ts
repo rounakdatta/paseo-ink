@@ -41,7 +41,11 @@ export function planFollow(state: PluginWorkspaceLayoutState, input: FollowInput
 
   if (!input.off && input.ownBrowser) {
     const own = state.tabs.find((candidate) => candidate.panelId === BROWSER_PANEL && candidate.params.browserId === input.ownBrowser);
-    if (own) return own.id === front.id && own.paneId === pane.id ? { type: "none" } : { type: "show", tabId: own.id, paneId: pane.id };
+    if (own) {
+      // Already on show, here or in a pane of its own: moving it could close that pane.
+      const shown = state.panes.some((candidate) => candidate.kind === "main" && candidate.id !== chat.paneId && candidate.activeTabId === own.id);
+      return shown ? { type: "none" } : { type: "show", tabId: own.id, paneId: pane.id };
+    }
   }
   if (front.panelId === input.cardPanelId && front.params.agentId === input.agentId) return { type: "none" };
   return { type: "open", paneId: pane.id };
