@@ -9,7 +9,7 @@ Most chats never need one, so nothing happens until you tap the pill.
 
 ## How it works
 
-Tapping the pill makes a board for that chat and opens it in the pane beside the conversation. The board is then claimed with your own Ink login, and Ink keeps claimed boards private. The agent gets nothing to draw on until the board is claimed and private. If you later open its link to other people, drawing pauses until it is private again.
+Tapping the pill makes a board for that chat and opens it in the pane beside the conversation. Each chat has its own board, and the pane follows the chat you are in. The board is then claimed with your own Ink login, and Ink keeps claimed boards private. The agent gets nothing to draw on until the board is claimed and private. If you later open its link to other people, drawing pauses until it is private again.
 
 The agent writes through tools the plugin gives every chat: `ink_canvas_guide`, `ink_canvas_read`, `ink_canvas_write`, `ink_canvas_schema` and `ink_canvas_answer_ask`. The board's access token stays in the plugin; it never appears in the conversation. You can circle something on the board and use Ink's Ask tool to pin a question there: it arrives in the chat, marked as coming from the board, and the agent answers on the board. Only questions pinned while the canvas is on and the board is private are passed on.
 
