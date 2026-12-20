@@ -1,97 +1,30 @@
 // The canvas pane. On desktop it hands over at once to Paseo's own browser, showing the live
 // board in the same pane, and closes itself. Elsewhere (phone, web) it says where the board is.
 
-import { openExternalUrl, useRpc, useWorkspaceLayout, type PluginAgentPanelProps, type PluginWorkspaceLayout } from "@getpaseo/plugin/client";
+import { openExternalUrl, useRpc, useWorkspaceLayout, type PluginAgentPanelProps } from "@getpaseo/plugin/client";
 import { Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import { disableRpc, enableRpc } from "../shared/rpc";
-import { rememberBrowser, rememberedBrowser, useCanvas } from "./canvas";
+import { useCanvas } from "./canvas";
+import { handOver } from "./hand-over";
 
-const BROWSER_PANEL = "paseo/browser";
-
-type OpenBrowser = NonNullable<NonNullable<PluginAgentPanelProps["navigation"]>["openBrowser"]>;
-
-/**
- * Shows the board in a browser tab in this pane, reusing the chat's tab when it is still open.
- * Returns a cancel. `onFail` gets a sentence for the user when no browser tab turns up.
- */
-function handOver(
-  layout: PluginWorkspaceLayout,
-  openBrowser: OpenBrowser,
-  input: { url: string; boardUrl: string; workspaceId: string; agentId: string; selfTabId: string; onFail(message: string): void },
-): () => void {
-  const { url, boardUrl, workspaceId, agentId, selfTabId, onFail } = input;
-  const paneOf = (tabId: string) => layout.get().tabs.find((tab) => tab.id === tabId)?.paneId ?? null;
-  const settle = (browserTabId: string) => {
-    const pane = paneOf(selfTabId);
-    if (pane && paneOf(browserTabId) !== pane) {
-      try {
-        layout.move(browserTabId, { type: "pane", paneId: pane });
-      } catch {
-        // It stays where Paseo put it; it is still on screen.
-      }
-    }
-    layout.focus(browserTabId);
-    layout.close(selfTabId);
-  };
-
-  const known = rememberedBrowser(agentId, boardUrl);
-  const existing = known ? layout.get().tabs.find((tab) => tab.panelId === BROWSER_PANEL && tab.params.browserId === known) : undefined;
-  if (existing) {
-    settle(existing.id);
-    return () => {};
-  }
-
-  const before = new Set(layout.get().tabs.map((tab) => tab.id));
-  const home = paneOf(selfTabId);
-  const openedAt = Date.now();
-  let done = false;
-  const timers: ReturnType<typeof setTimeout>[] = [];
-  let unsubscribe = () => {};
-  const finish = () => {
-    done = true;
-    unsubscribe();
-    for (const timer of timers) clearTimeout(timer);
-  };
-  const adopt = () => {
-    if (done) return;
-    const opened = layout.get().tabs.filter((tab) => !before.has(tab.id) && tab.panelId === BROWSER_PANEL);
-    // Ours opens in this pane, which has focus. A browser tab elsewhere is taken only after a moment,
-    // and only when it is the one new browser tab, so another chat's canvas or an agent's browser
-    // opening at the same time is not mistaken for it.
-    const elsewhere = opened.filter((tab) => tab.paneId !== home);
-    const created = opened.find((tab) => tab.paneId === home) ?? (Date.now() - openedAt >= 1_500 && elsewhere.length === 1 ? elsewhere[0] : undefined);
-    if (!created) return;
-    finish();
-    if (typeof created.params.browserId === "string") rememberBrowser(agentId, created.params.browserId, boardUrl);
-    settle(created.id);
-  };
-  unsubscribe = layout.subscribe(adopt);
-  timers.push(setTimeout(adopt, 2_000));
-  timers.push(
-    setTimeout(() => {
-      adopt();
-      if (done) return;
-      finish();
-      onFail("Paseo's browser did not open here. Open the board in Ink instead.");
-    }, 15_000),
-  );
-  // New tabs open in the focused pane: make that this one.
-  layout.focus(selfTabId);
-  try {
-    openBrowser({ url, workspaceId });
-  } catch (error) {
-    finish();
-    onFail(`Paseo's browser could not open the board (${error instanceof Error ? error.message : String(error)}). Open it in Ink instead.`);
-  }
-  return finish;
+export function CanvasPanel(props: PluginAgentPanelProps) {
+  // One card per workspace, shown for one chat at a time: each chat gets a fresh card, never the
+  // last chat's state or hand-over.
+  return <Card key={props.params.agentId} {...props} />;
 }
 
-export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: PluginAgentPanelProps) {
-  const agentId = params.agentId;
+function Card({ params, workspaceId, navigation, tab, theme }: PluginAgentPanelProps) {
+  const { agentId } = params;
   const { state } = useCanvas(agentId);
   const layout = useWorkspaceLayout(workspaceId);
+  // A card another tab covers waits: handing over would bring it back to the front.
+  const inFront = useWorkspaceLayout(workspaceId, (layoutState) => layoutState.panes.some((pane) => pane.activeTabId === tab.id));
+  // Paseo keeps a workspace the user has left mounted, but hidden (no size): a card there waits too,
+  // as Paseo's browser would bring that workspace back on screen.
+  const [shown, setShown] = useState(false);
+  const onLayout = (event: LayoutChangeEvent) => setShown(event.nativeEvent.layout.width > 0 && event.nativeEvent.layout.height > 0);
   const disable = useRpc(disableRpc);
   const enable = useRpc(enableRpc);
   const openBrowser = navigation?.openBrowser;
@@ -103,12 +36,12 @@ export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: Plu
   // board ready changes the link, not the board). Only closing this pane, or a new board, cancels it.
   useEffect(() => {
     const boardUrl = state?.boardUrl;
-    if (!state?.openUrl || !boardUrl || !openBrowser || handedFor.current === boardUrl) return;
+    if (!inFront || !shown || !state?.openUrl || !boardUrl || !openBrowser || handedFor.current === boardUrl) return;
     cancel.current?.();
     handedFor.current = boardUrl;
     setFailed(null);
     cancel.current = handOver(layout, openBrowser, { url: state.openUrl, boardUrl, workspaceId, agentId, selfTabId: tab.id, onFail: setFailed });
-  }, [state?.openUrl, state?.boardUrl, openBrowser, layout, workspaceId, agentId, tab.id]);
+  }, [inFront, shown, state?.openUrl, state?.boardUrl, openBrowser, layout, workspaceId, agentId, tab.id]);
   useEffect(() => () => cancel.current?.(), []);
 
   const styles = useMemo(
@@ -124,34 +57,42 @@ export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: Plu
     [theme],
   );
 
-  if (!state) return <Loading />;
-  if (state.phase === "off") {
+  const body = () => {
+    if (!state) return <Loading />;
+    if (state.phase === "off") {
+      return (
+        <View style={styles.root}>
+          <Text style={styles.title}>The canvas is off</Text>
+          <Text style={styles.body}>Turn it on with the Canvas pill above the message box.</Text>
+        </View>
+      );
+    }
+    // The browser is on its way into this pane.
+    if (openBrowser && state.openUrl && !failed) return <Loading />;
+    const title = state.phase === "ready" ? "This chat's canvas" : state.phase === "claiming" ? "Claim the board" : state.phase === "public" ? "The board is not private" : "Canvas";
     return (
       <View style={styles.root}>
-        <Text style={styles.title}>The canvas is off</Text>
-        <Text style={styles.body}>Turn it on with the Canvas pill above the message box.</Text>
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.body}>{failed ?? state.message ?? "The board opens in Ink. Paseo's desktop app shows it right here, beside the chat."}</Text>
+        {state.openUrl ? (
+          <Pressable accessibilityRole="link" style={styles.button} onPress={() => void openExternalUrl(state.openUrl!)}>
+            <Text style={styles.buttonText}>Open in Ink</Text>
+          </Pressable>
+        ) : state.phase === "error" ? (
+          <Pressable accessibilityRole="button" style={styles.button} onPress={() => void enable({ agentId }).catch(() => undefined)}>
+            <Text style={styles.buttonText}>Start a new board</Text>
+          </Pressable>
+        ) : null}
+        <Pressable accessibilityRole="button" style={styles.quiet} onPress={() => void disable({ agentId })}>
+          <Text style={styles.quietText}>Turn the canvas off for this chat</Text>
+        </Pressable>
       </View>
     );
-  }
-  // The browser is on its way into this pane.
-  if (openBrowser && state.openUrl && !failed) return <Loading />;
-  const title = state.phase === "ready" ? "This chat's canvas" : state.phase === "claiming" ? "Claim the board" : state.phase === "public" ? "The board is not private" : "Canvas";
+  };
+
   return (
-    <View style={styles.root}>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.body}>{failed ?? state.message ?? "The board opens in Ink. Paseo's desktop app shows it right here, beside the chat."}</Text>
-      {state.openUrl ? (
-        <Pressable accessibilityRole="link" style={styles.button} onPress={() => void openExternalUrl(state.openUrl!)}>
-          <Text style={styles.buttonText}>Open in Ink</Text>
-        </Pressable>
-      ) : state.phase === "error" ? (
-        <Pressable accessibilityRole="button" style={styles.button} onPress={() => void enable({ agentId }).catch(() => undefined)}>
-          <Text style={styles.buttonText}>Start a new board</Text>
-        </Pressable>
-      ) : null}
-      <Pressable accessibilityRole="button" style={styles.quiet} onPress={() => void disable({ agentId })}>
-        <Text style={styles.quietText}>Turn the canvas off for this chat</Text>
-      </Pressable>
+    <View style={{ flex: 1 }} onLayout={onLayout}>
+      {body()}
     </View>
   );
 }

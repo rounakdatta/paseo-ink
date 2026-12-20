@@ -48,7 +48,7 @@ Chain every object to the one before it. Do not use flow "grid": in a frame that
 One ink/note@1 per component:
 - title: its name as the code names it.
 - body: one sentence on what it does.
-- meta: where it lives: "Deployment · crossplane-system", "compositions/db.yaml", "Lambda · eu-west-1".
+- meta: where it lives: "Deployment · payments", "charts/api/values.yaml", "Lambda · eu-west-1".
 - tone: default for most; "accent" for the one or two to look at first; "caution" for planned or not built yet; "critical" for a known risk.
 Fold small parts into the body of the component they belong to. About 30 components is the most a board can carry.
 

@@ -1,6 +1,6 @@
 {
   "name": "paseo-ink",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "An Ink canvas beside any Paseo chat: the agent draws the system it builds, with a PR chip under each part and trackers for the lists it works through.",
   "license": "MIT",

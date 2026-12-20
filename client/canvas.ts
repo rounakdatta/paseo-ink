@@ -1,8 +1,12 @@
-import { useRpc, useSubscription, type PluginWorkspaceLayout } from "@getpaseo/plugin/client";
-import { useEffect, useState } from "react";
+import { useRpc, useSubscription, useWorkspaceLayout, type PluginWorkspaceLayout } from "@getpaseo/plugin/client";
+import { useEffect, useRef, useState } from "react";
 import { canvasWatch, enableRpc, type CanvasState } from "../shared/rpc";
+import { knownBrowsers, rememberedBrowser } from "./browsers";
+import { CHAT_PANEL, planFollow, runFollow } from "./follow";
 
 export const PANEL_ID = "canvas";
+/** The canvas card as the layout names it: the plugin's id, then the panel's. */
+export const CARD_PANEL = `ink/${PANEL_ID}`;
 
 /**
  * The chat's canvas, live; null until the daemon answers. A dropped or failed subscription (a
@@ -38,45 +42,36 @@ export function openCanvasPane(layout: PluginWorkspaceLayout, agentId: string): 
   layout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "beside" } });
 }
 
-// --- Which browser tab shows which chat's board ------------------------------------------
-// Remembered per app (localStorage on desktop, memory elsewhere) with the board it was opened for,
-// so a second tap on the pill brings back the same tab, and a new board never reuses the old one's.
-
-declare const globalThis: { localStorage?: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
-
-interface Remembered {
-  browserId: string;
-  boardUrl: string;
-}
-
-const memory = new Map<string, Remembered>();
-const KEY = "paseo-ink.browser-tabs";
-
-function readAll(): Record<string, Remembered> {
-  try {
-    const raw = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? "{}") as Record<string, unknown>;
-    const entries = Object.entries(raw).filter(
-      (entry): entry is [string, Remembered] =>
-        typeof (entry[1] as Remembered)?.browserId === "string" && typeof (entry[1] as Remembered)?.boardUrl === "string",
-    );
-    return Object.fromEntries(entries);
-  } catch {
-    return {};
-  }
-}
-
-/** The browser tab that showed this chat's board, if it was this board. */
-export function rememberedBrowser(agentId: string, boardUrl: string): string | null {
-  const entry = memory.get(agentId) ?? readAll()[agentId];
-  return entry && entry.boardUrl === boardUrl ? entry.browserId : null;
-}
-
-export function rememberBrowser(agentId: string, browserId: string, boardUrl: string): void {
-  const entry = { browserId, boardUrl };
-  memory.set(agentId, entry);
-  try {
-    globalThis.localStorage?.setItem(KEY, JSON.stringify({ ...readAll(), [agentId]: entry }));
-  } catch {
-    // Memory alone is enough for this run of the app.
-  }
+/**
+ * While this chat is visible: each time it takes focus, the pane showing a canvas switches to this
+ * chat's (see follow.ts), once the daemon has said whether its canvas is on. Only then: a change
+ * of state later (from another device, say) never rearranges the workspace. Never on a compact
+ * layout, where only one pane is drawn.
+ */
+export function useFollowChat(workspaceId: string, agentId: string, state: CanvasState | null, compact: boolean): void {
+  const layout = useWorkspaceLayout(workspaceId);
+  const chatTabId = useWorkspaceLayout(workspaceId, (layoutState) => {
+    const focused = layoutState.tabs.find((tab) => tab.id === layoutState.focusedTabId);
+    return focused?.panelId === CHAT_PANEL && focused.params.agentId === agentId ? focused.id : null;
+  });
+  const latest = useRef(state);
+  latest.current = state;
+  const known = state !== null;
+  /** The chat tab followed for its current focus. */
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    const current = latest.current;
+    if (!chatTabId) followed.current = null;
+    if (!chatTabId || !current || compact || followed.current === chatTabId) return;
+    followed.current = chatTabId;
+    const step = planFollow(layout.get(), {
+      agentId,
+      chatTabId,
+      cardPanelId: CARD_PANEL,
+      boardBrowsers: knownBrowsers(),
+      ownBrowser: current.boardUrl ? rememberedBrowser(agentId, current.boardUrl) : null,
+      off: current.phase === "off",
+    });
+    runFollow(layout, step, (paneId) => layout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "pane", paneId } }), chatTabId);
+  }, [layout, agentId, chatTabId, known, compact]);
 }

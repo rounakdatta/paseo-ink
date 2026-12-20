@@ -9,7 +9,16 @@ import { CanvasPill } from "./client/pill";
 export default function ink(client: PluginClientContext) {
   const cleanups = [
     client.addComposerPillItem({ id: "canvas", title: "Canvas", Component: CanvasPill }),
-    client.addAgentPanel({ id: PANEL_ID, title: "Canvas", icon: "PenTool", locations: ["workspace"], minWidth: 480, Component: CanvasPanel }),
+    client.addAgentPanel({
+      id: PANEL_ID,
+      title: "Canvas",
+      icon: "PenTool",
+      locations: ["workspace"],
+      minWidth: 480,
+      // One card per workspace: opening it for another chat shows that chat's canvas in its place.
+      identity: () => "canvas",
+      Component: CanvasPanel,
+    }),
     client.addCommandCenterItem({
       id: "open",
       context: "agent",
