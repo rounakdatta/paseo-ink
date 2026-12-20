@@ -19,9 +19,9 @@ type OpenBrowser = NonNullable<NonNullable<PluginAgentPanelProps["navigation"]>[
 function handOver(
   layout: PluginWorkspaceLayout,
   openBrowser: OpenBrowser,
-  input: { url: string; boardUrl: string; workspaceId: string; agentId: string; selfTabId: string; onFail(message: string): void },
+  input: { url: string; boardUrl: string; workspaceId: string; agentId: string; selfTabId: string; returnTo?: string; onFail(message: string): void },
 ): () => void {
-  const { url, boardUrl, workspaceId, agentId, selfTabId, onFail } = input;
+  const { url, boardUrl, workspaceId, agentId, selfTabId, returnTo, onFail } = input;
   const paneOf = (tabId: string) => layout.get().tabs.find((tab) => tab.id === tabId)?.paneId ?? null;
   const settle = (browserTabId: string) => {
     const pane = paneOf(selfTabId);
@@ -34,6 +34,8 @@ function handOver(
     }
     layout.focus(browserTabId);
     layout.close(selfTabId);
+    // Opened because a chat took focus: the board is on screen, the focus goes back to the chat.
+    if (returnTo) layout.focus(returnTo);
   };
 
   const known = rememberedBrowser(agentId, boardUrl);
@@ -88,8 +90,8 @@ function handOver(
   return finish;
 }
 
-export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: PluginAgentPanelProps) {
-  const agentId = params.agentId;
+export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: PluginAgentPanelProps<{ returnTo?: string }>) {
+  const { agentId, returnTo } = params;
   const { state } = useCanvas(agentId);
   const layout = useWorkspaceLayout(workspaceId);
   const disable = useRpc(disableRpc);
@@ -107,8 +109,8 @@ export function CanvasPanel({ params, workspaceId, navigation, tab, theme }: Plu
     cancel.current?.();
     handedFor.current = boardUrl;
     setFailed(null);
-    cancel.current = handOver(layout, openBrowser, { url: state.openUrl, boardUrl, workspaceId, agentId, selfTabId: tab.id, onFail: setFailed });
-  }, [state?.openUrl, state?.boardUrl, openBrowser, layout, workspaceId, agentId, tab.id]);
+    cancel.current = handOver(layout, openBrowser, { url: state.openUrl, boardUrl, workspaceId, agentId, selfTabId: tab.id, returnTo, onFail: setFailed });
+  }, [state?.openUrl, state?.boardUrl, openBrowser, layout, workspaceId, agentId, returnTo, tab.id]);
   useEffect(() => () => cancel.current?.(), []);
 
   const styles = useMemo(
