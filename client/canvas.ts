@@ -2,11 +2,9 @@ import { useRpc, useSubscription, useWorkspaceLayout, type PluginWorkspaceLayout
 import { useEffect, useRef, useState } from "react";
 import { canvasWatch, enableRpc, type CanvasState } from "../shared/rpc";
 import { knownBrowsers, rememberedBrowser } from "./browsers";
-import { CHAT_PANEL, planFollow, runFollow } from "./follow";
+import { canvasOnShow, CARD_PANEL, CHAT_PANEL, chatsOnScreen, followChat, PANEL_ID, putAway, shouldFollow, showCanvas, type FollowMark } from "./follow";
 
-export const PANEL_ID = "canvas";
-/** The canvas card as the layout names it: the plugin's id, then the panel's. */
-export const CARD_PANEL = `ink/${PANEL_ID}`;
+export { CARD_PANEL, PANEL_ID };
 
 /**
  * The chat's canvas, live; null until the daemon answers. A dropped or failed subscription (a
@@ -37,41 +35,57 @@ export function useEnable() {
   return useRpc(enableRpc);
 }
 
-/** Opens the canvas pane beside the chat. On desktop it hands over to Paseo's browser. */
-export function openCanvasPane(layout: PluginWorkspaceLayout, agentId: string): void {
-  layout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "beside" } });
+/** Where a plugin is drawn: the host's layout, as plugin props carry it. */
+export interface HostLayout {
+  compact: boolean;
+  platform: "ios" | "android" | "web";
+}
+
+/** Panes sit side by side only in the desktop app and the web app, and only when wide enough. */
+function sideBySide(host: HostLayout): boolean {
+  return host.platform === "web" && !host.compact;
 }
 
 /**
- * While this chat is visible: each time it takes focus, the pane showing a canvas switches to this
- * chat's (see follow.ts), once the daemon has said whether its canvas is on. Only then: a change
- * of state later (from another device, say) never rearranges the workspace. Never on a compact
- * layout, where only one pane is drawn.
+ * The pill and the command, once the canvas is on: shows the chat's canvas beside it with the
+ * focus on it (see showCanvas). Elsewhere the card opens as Paseo places it: over the chat on a phone.
  */
-export function useFollowChat(workspaceId: string, agentId: string, state: CanvasState | null, compact: boolean): void {
+export function openCanvas(layout: PluginWorkspaceLayout, agentId: string, boardUrl: string | null, host: HostLayout): void {
+  if (!sideBySide(host) || !showCanvas(layout, agentId, boardUrl)) layout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "beside" } });
+}
+
+/**
+ * While this chat is visible, the pane beside it is this chat's canvas, or none (see follow.ts):
+ * planned again when the chat takes focus, when its canvas is turned off or put away, and when the
+ * chats on screen change. Only once the daemon has said whether its canvas is on, and only where
+ * panes sit side by side.
+ */
+export function useFollowChat(workspaceId: string, agentId: string, state: CanvasState | null, host: HostLayout): void {
   const layout = useWorkspaceLayout(workspaceId);
+  const boardUrl = state?.boardUrl ?? null;
   const chatTabId = useWorkspaceLayout(workspaceId, (layoutState) => {
     const focused = layoutState.tabs.find((tab) => tab.id === layoutState.focusedTabId);
     return focused?.panelId === CHAT_PANEL && focused.params.agentId === agentId ? focused.id : null;
   });
+  const onShow = useWorkspaceLayout(workspaceId, (layoutState) => {
+    const focused = layoutState.tabs.find((tab) => tab.id === layoutState.focusedTabId);
+    if (focused?.panelId !== CHAT_PANEL || focused.params.agentId !== agentId) return false;
+    const ownBrowser = boardUrl ? rememberedBrowser(agentId, boardUrl) : null;
+    return canvasOnShow(layoutState, { agentId, chatTabId: focused.id, cardPanelId: CARD_PANEL, boardBrowsers: knownBrowsers(), ownBrowser }) !== null;
+  });
+  const screen = useWorkspaceLayout(workspaceId, chatsOnScreen);
   const latest = useRef(state);
   latest.current = state;
   const known = state !== null;
-  /** The chat tab followed for its current focus. */
-  const followed = useRef<string | null>(null);
+  const off = state?.phase === "off";
+  const enabled = sideBySide(host);
+  const followed = useRef<FollowMark | null>(null);
   useEffect(() => {
     const current = latest.current;
-    if (!chatTabId) followed.current = null;
-    if (!chatTabId || !current || compact || followed.current === chatTabId) return;
-    followed.current = chatTabId;
-    const step = planFollow(layout.get(), {
-      agentId,
-      chatTabId,
-      cardPanelId: CARD_PANEL,
-      boardBrowsers: knownBrowsers(),
-      ownBrowser: current.boardUrl ? rememberedBrowser(agentId, current.boardUrl) : null,
-      off: current.phase === "off",
-    });
-    runFollow(layout, step, (paneId) => layout.open({ panelId: PANEL_ID, params: { agentId } }, { placement: { type: "pane", paneId } }), chatTabId);
-  }, [layout, agentId, chatTabId, known, compact]);
+    const last = followed.current;
+    const now = chatTabId && current ? { tabId: chatTabId, off, onShow, screen } : null;
+    followed.current = now;
+    if (!now || !current || !enabled || !shouldFollow(last, now)) return;
+    followChat(layout, { agentId, chatTabId: now.tabId, boardUrl: current.boardUrl, off: current.phase === "off", focusAfter: now.tabId, putAway: putAway(last, now) });
+  }, [layout, agentId, chatTabId, onShow, screen, known, off, enabled]);
 }
