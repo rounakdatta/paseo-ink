@@ -10,8 +10,8 @@ import { useCanvas } from "./canvas";
 import { handOver } from "./hand-over";
 
 export function CanvasPanel(props: PluginAgentPanelProps) {
-  // One card per workspace, shown for one chat at a time: each chat gets a fresh card, never the
-  // last chat's state or hand-over.
+  // One card per chat. Should a card from before 0.1.2 (one per workspace) be shown for another
+  // chat, that chat gets a fresh card, never the last chat's state or hand-over.
   return <Card key={props.params.agentId} {...props} />;
 }
 

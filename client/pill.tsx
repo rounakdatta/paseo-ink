@@ -1,11 +1,11 @@
 // The pill above every chat's composer: one tap turns the canvas on and opens it beside the chat.
-// While the chat is visible, it also makes the canvas beside follow the chat (follow.ts).
+// While the chat is visible, it also keeps the pane beside it this chat's, or none (follow.ts).
 
 import { useWorkspaceLayout, type PluginComposerPillItemProps } from "@getpaseo/plugin/client";
 import { ComposerPill, useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import type { CanvasState } from "../shared/rpc";
-import { openCanvasPane, useCanvas, useEnable, useFollowChat } from "./canvas";
+import { openCanvas, useCanvas, useEnable, useFollowChat } from "./canvas";
 
 function labelFor(phase: CanvasState["phase"]): string {
   switch (phase) {
@@ -26,7 +26,7 @@ export function CanvasPill({ agentId, workspaceId, layout: host }: PluginCompose
   const layout = useWorkspaceLayout(workspaceId);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  useFollowChat(workspaceId, agentId, state, host.compact);
+  useFollowChat(workspaceId, agentId, state, host);
   // Until the daemon answers there is nothing to show; if it cannot answer, the pill still works.
   if (!state && !failed) return null;
   const phase = state?.phase ?? "off";
@@ -39,6 +39,7 @@ export function CanvasPill({ agentId, workspaceId, layout: host }: PluginCompose
       disabled={busy}
       onPress={async () => {
         // Off, broken, or still waiting for the claim: (re)start it. The daemon reuses the board when it can.
+        let boardUrl = state?.boardUrl ?? null;
         if (phase === "off" || phase === "error" || phase === "claiming") {
           setBusy(true);
           try {
@@ -47,6 +48,7 @@ export function CanvasPill({ agentId, workspaceId, layout: host }: PluginCompose
               toast.error(next.message ?? "Could not make a board");
               return;
             }
+            boardUrl = next.boardUrl;
           } catch (error) {
             toast.error(`Could not turn the canvas on: ${error instanceof Error ? error.message : String(error)}`);
             return;
@@ -54,7 +56,7 @@ export function CanvasPill({ agentId, workspaceId, layout: host }: PluginCompose
             setBusy(false);
           }
         }
-        openCanvasPane(layout, agentId);
+        openCanvas(layout, agentId, boardUrl, host);
       }}
     />
   );

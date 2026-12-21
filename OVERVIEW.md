@@ -9,7 +9,7 @@ Most chats never need one, so nothing happens until you tap the pill.
 
 ## How it works
 
-Tapping the pill makes a board for that chat and opens it in the pane beside the conversation. Each chat has its own board, and the pane follows the chat you are in. The board is then claimed with your own Ink login, and Ink keeps claimed boards private. The agent gets nothing to draw on until the board is claimed and private. If you later open its link to other people, drawing pauses until it is private again.
+Tapping the pill makes a board for that chat and opens it in the pane beside the conversation. Each chat has its own board, beside that chat; a chat without a canvas gets the whole width. The board is then claimed with your own Ink login, and Ink keeps claimed boards private. The agent gets nothing to draw on until the board is claimed and private. If you later open its link to other people, drawing pauses until it is private again.
 
 The agent writes through tools the plugin gives every chat: `ink_canvas_guide`, `ink_canvas_read`, `ink_canvas_write`, `ink_canvas_schema` and `ink_canvas_answer_ask`. The board's access token stays in the plugin; it never appears in the conversation. You can circle something on the board and use Ink's Ask tool to pin a question there: it arrives in the chat, marked as coming from the board, and the agent answers on the board. Only questions pinned while the canvas is on and the board is private are passed on.
 
@@ -30,6 +30,8 @@ PR chips are checked with the GitHub CLI (`gh`) on the daemon host, signed in to
 ## Limits
 
 - The pane shows the live board in Paseo's desktop app, which has a built-in browser. On a phone or in a web browser, the pane offers to open the board in Ink instead.
+- Paseo cannot hide a pane, so the pane goes by closing its board tabs: going back to a chat whose pane went loads its board again.
+- With chats side by side in several panes, their canvases share one pane, which shows the canvas of the chat you are in.
 - Board contents are stored by Ink (Get Ink, LLC), not on your machine. Each board holds only what its chat's agent writes there. The guide tells agents to record where secrets live and never their values.
 - Turning the canvas off stops the agent from using the board. The board itself stays in your Ink account. Archiving or deleting a chat turns its canvas off too.
 - Every board starts with the title "Paseo canvas": Ink offers no way to rename a board from outside. Rename it in Ink if you like.

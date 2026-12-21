@@ -31,7 +31,7 @@ paseo plugin add github:rounakdatta/paseo-ink
 3. Once Ink confirms the board is claimed and private, the agent is told the canvas is on. It reads the drawing guide and starts drawing.
 4. To ask about something on the board, circle it with Ink's **Ask** tool and type the question. It arrives in the chat, marked as coming from the board, and the agent answers on the board.
 
-Each chat has its own board. The pane follows the chat you are in: switch chats and it shows that chat's board, or says its canvas is off.
+Each chat has its own board, beside that chat. Switch to a chat without a canvas and the pane goes, so the chat gets the whole width; switch back and its board is beside it again. Close a chat's board to put it away for that chat; tap **Canvas** to bring it back.
 
 To stop, tap **Turn the canvas off for this chat** in the pane. Archiving or deleting the chat turns its canvas off too. The board stays in your Ink account.
 

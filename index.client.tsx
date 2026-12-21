@@ -1,7 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { CUE_KIND, cueRow } from "./shared/cue";
-import { disableRpc } from "./shared/rpc";
-import { openCanvasPane, PANEL_ID } from "./client/canvas";
+import { disableRpc, enableRpc } from "./shared/rpc";
+import { openCanvas, PANEL_ID } from "./client/canvas";
 import { CueRow, cueRowSchema } from "./client/cue-row";
 import { CanvasPanel } from "./client/panel";
 import { CanvasPill } from "./client/pill";
@@ -15,8 +15,7 @@ export default function ink(client: PluginClientContext) {
       icon: "PenTool",
       locations: ["workspace"],
       minWidth: 480,
-      // One card per workspace: opening it for another chat shows that chat's canvas in its place.
-      identity: () => "canvas",
+      // No identity: one card per chat, like its board, so a chat's card is never handed to another.
       Component: CanvasPanel,
     }),
     client.addCommandCenterItem({
@@ -25,7 +24,14 @@ export default function ink(client: PluginClientContext) {
       title: "Open this chat's canvas",
       icon: "PanelRight",
       keywords: ["canvas", "ink", "board", "architecture", "diagram"],
-      onSelect: (context) => openCanvasPane(context.workspaceLayout, context.agent.id),
+      // As the pill does: on if it is off, then beside the chat. A canvas that is on already is only
+      // looked at again (the daemon reuses the board).
+      onSelect: async (context) => {
+        const canvas = await context.rpc(enableRpc, { agentId: context.agent.id });
+        // Paseo shows a command's error as a toast.
+        if (canvas.phase === "error") throw new Error(canvas.message ?? "Could not make a board");
+        openCanvas(context.workspaceLayout, context.agent.id, canvas.boardUrl, { compact: false, platform: "web" });
+      },
     }),
     client.addCommandCenterItem({
       id: "off",
