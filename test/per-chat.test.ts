@@ -5,7 +5,7 @@
 import type { PluginLayoutTab, PluginPanelTarget, PluginTabLocation, PluginTabPlacement, PluginWorkspaceLayout, PluginWorkspaceLayoutState } from "@getpaseo/plugin/client";
 import { describe, expect, it } from "vitest";
 import { knownBrowsers, markRestore, rememberedBrowser } from "../client/browsers";
-import { BROWSER_PANEL, CARD_PANEL, CHAT_PANEL, canvasOnShow, chatsOnScreen, followChat, putAway, shouldFollow, showCanvas, type FollowMark } from "../client/follow";
+import { BROWSER_PANEL, CARD_PANEL, CHAT_PANEL, canvasOnShow, chatsOnScreen, followChat, putAway, shouldFollow, showCanvas, unwatchNewTabs, watchNewTabs, type FollowMark } from "../client/follow";
 import { handOver } from "../client/hand-over";
 
 interface Pane {
@@ -17,15 +17,17 @@ interface Pane {
 /**
  * Paseo's layout where the plugin meets it: a tab moved or opened takes the focus; a panel opened
  * again for the same chat is shown where it is; a pane goes when its last tab goes (the first pane
- * stays); closing a tab finishes a moment later; Paseo's side pane is a column at the right end,
- * reused while it lasts, whatever is in it; listeners hear of each change at once; the browser opens
- * its tab in the focused pane, then brings it forward.
+ * stays, with a new tab); closing a tab finishes a moment later; Paseo's side pane is a column at the
+ * right end, reused while it lasts, whatever is in it; listeners hear of each change at once; the
+ * browser opens its tab in the focused pane, then brings it forward.
  */
 class Workspace {
   panes: Pane[] = [{ id: "main", tabIds: [], activeTabId: null }];
   tabs = new Map<string, PluginLayoutTab>();
   focusedTabId: string | null = null;
   sidePaneId: string | null = null;
+  /** While a pane is maximized, the others are hidden. */
+  maximizedPaneId: string | null = null;
   browsersOpened = 0;
   private next = 0;
   private readonly listeners = new Set<() => void>();
@@ -90,6 +92,16 @@ class Workspace {
     return pane?.activeTabId ? this.tabs.get(pane.activeTabId) : undefined;
   }
 
+  /** On screen: in front of a pane that is not hidden. */
+  shows(tab: PluginLayoutTab): boolean {
+    return this.front(tab.paneId ?? undefined)?.id === tab.id && (this.maximizedPaneId ?? tab.paneId) === tab.paneId;
+  }
+
+  /** How many listen to the layout. */
+  get listening(): number {
+    return this.listeners.size;
+  }
+
   readonly openBrowser = (input: { url: string }) => {
     this.browsersOpened += 1;
     const tab = this.add(BROWSER_PANEL, { browserId: `br-${this.browsersOpened}-${this.next}`, url: input.url }, this.focusedPane());
@@ -121,14 +133,20 @@ class Workspace {
     if (pane.tabIds.length === 0 && pane !== this.panes[0]) {
       this.panes = this.panes.filter((candidate) => candidate !== pane);
       if (this.sidePaneId === pane.id) this.sidePaneId = null;
+      if (this.maximizedPaneId === pane.id) this.maximizedPaneId = null;
     }
     if (this.focusedTabId === tabId) this.focusedTabId = this.panes[0]!.activeTabId;
   }
 
   private remove(tabId: string): void {
     if (!this.tabs.has(tabId)) return;
+    const first = this.focusedTabId === tabId && this.tabs.get(tabId)!.paneId === this.panes[0]!.id;
     this.detach(tabId);
     this.tabs.delete(tabId);
+    if (this.panes[0]!.tabIds.length === 0) {
+      const left = this.add(NEW_TAB, {});
+      if (first) this.focusedTabId = left.id;
+    }
     this.changed();
   }
 
@@ -156,6 +174,9 @@ class Workspace {
   }
 }
 
+const NEW_TAB = "paseo/new_tab";
+const DRAFT = "paseo/draft";
+
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 interface Canvas {
@@ -164,15 +185,20 @@ interface Canvas {
 }
 
 /**
- * The plugin in the app. After each thing the user does, every chat's pill decides with the hook's
- * own rule whether to plan its pane, and a card in front of a pane hands over to the browser (on
- * desktop) once per chat and board.
+ * The plugin in the app. After each thing the user does, the pill of every chat on screen decides
+ * with the hook's own rule whether to plan its pane, and a card in front of a pane hands over to the
+ * browser (on desktop) once per chat and board. Paseo freezes a hidden chat: its pill starts afresh.
  */
 function app(world: Workspace, canvases: Map<string, Canvas>, options: { desktop: boolean }) {
   const marks = new Map<string, FollowMark | null>();
   const handed = new Map<string, string>();
   const react = () => {
     for (const [agentId, canvas] of canvases) {
+      if (![...world.tabs.values()].some((tab) => tab.panelId === CHAT_PANEL && tab.params.agentId === agentId && world.shows(tab))) {
+        marks.set(agentId, null);
+        continue;
+      }
+      watchNewTabs(world.layout);
       const focused = world.focusedTabId ? world.tabs.get(world.focusedTabId) : undefined;
       const chatTabId = focused?.panelId === CHAT_PANEL && focused.params.agentId === agentId ? focused.id : null;
       const ownBrowser = canvas.boardUrl ? rememberedBrowser(agentId, canvas.boardUrl) : null;
@@ -209,14 +235,32 @@ function app(world: Workspace, canvases: Map<string, Canvas>, options: { desktop
     }
   };
   return {
+    /** The app starts again, with the tabs where they were. */
+    async restart() {
+      unwatchNewTabs(world.layout);
+      marks.clear();
+      await drive();
+    },
     /** The user clicks a tab. */
     async click(tabId: string) {
       world.focus(tabId);
       await drive();
     },
+    /** The user opens a tab that is not a chat, in the chats' pane unless told otherwise. */
+    async open(panelId: string, paneId?: string) {
+      const { id } = world.add(panelId, {}, paneId);
+      world.focus(id);
+      await drive();
+      return id;
+    },
     /** The user closes a tab, with its close button. */
     async close(tabId: string) {
       world.layout.close(tabId);
+      await drive();
+    },
+    /** The user maximizes a pane, which leaves the focus where it is. */
+    async maximize(paneId: string) {
+      world.maximizedPaneId = paneId;
       await drive();
     },
     /** The chat's canvas is turned off. */
@@ -364,7 +408,7 @@ describe("each chat's canvas, beside it", () => {
     expect(world.panes).toHaveLength(1);
     await plugin.click(tabs.b!);
     await plugin.click(tabs.a!);
-    expect(world.front(world.panes[1]?.id)?.id).toBe(boardOf("a")?.id);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")?.id);
   });
 
   it("leaves the pane to the user's own tabs in it", async () => {
@@ -555,7 +599,7 @@ describe("each chat's canvas, beside it", () => {
     await plugin.click(tabs.a!);
     expect(boardOf("a")?.paneId).toBe("main");
     await plugin.click(tabs.c!);
-    expect(world.front(world.panes[1]?.id)?.id).toBe(boardOf("c")?.id);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("c")?.id);
   });
 
   it("keeps a board the user closed closed, even one marked to come back (by another window, say)", async () => {
@@ -577,5 +621,209 @@ describe("each chat's canvas, beside it", () => {
     expect(world.panes).toHaveLength(3);
     expect(world.front(world.panes[2]!.id)?.id).toBe(boardOf("d")?.id);
     expect(world.focusedTabId).toBe(chatD.id);
+  });
+});
+
+describe("a new tab, which has no canvas", () => {
+  it.each([NEW_TAB, DRAFT])("gets the whole width (%s), and the board comes back with its chat", async (panelId) => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    expect(world.panes).toHaveLength(2);
+
+    const newTab = await plugin.open(panelId);
+    expect(world.panes.map((pane) => pane.id)).toEqual(["main"]);
+    expect(world.boards()).toHaveLength(0);
+    expect(world.focusedTabId).toBe(newTab);
+
+    await plugin.click(tabs.a!);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")?.id);
+    expect(world.focusedTabId).toBe(tabs.a);
+  });
+
+  it("gets it over a file or a terminal too, which keep the board beside them", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    for (const panelId of ["paseo/file", "paseo/terminal"]) {
+      await plugin.open(panelId);
+      expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")?.id);
+    }
+    await plugin.open(DRAFT);
+    expect(world.panes).toHaveLength(1);
+  });
+
+  it("gets it from its shortcut while the canvas has the focus, in the chat's pane", async () => {
+    for (const desktop of [true, false]) {
+      const { world, plugin, tabs, agents, canvasPane } = setUp({ a: ready("https://ink/a"), b: OFF }, { desktop });
+      world.addPane("right");
+      world.layout.move(tabs.a!, { type: "pane", paneId: "right" });
+      await plugin.click(tabs.a!);
+      await plugin.tapPill(agents.a!);
+      const side = canvasPane()!.id;
+      expect(world.focusedTabId).toBe(world.front(side)?.id);
+
+      const newTab = await plugin.open(NEW_TAB, side);
+      expect(world.panes.map((pane) => pane.id)).toEqual(["main", "right"]);
+      expect(world.front("right")?.id).toBe(newTab);
+      expect(world.focusedTabId).toBe(newTab);
+    }
+  });
+
+  it("gets it in an app that started again with the focus on the canvas", async () => {
+    const { world, plugin, tabs, agents } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    await plugin.tapPill(agents.a!);
+    await plugin.restart();
+    expect(world.panes).toHaveLength(2);
+    await plugin.open(DRAFT);
+    expect(world.panes).toHaveLength(1);
+  });
+
+  it("covers the chat whose canvas had the focus, where two chats share the pane", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a"), c: ready("https://ink/c") });
+    world.addPane("right");
+    world.layout.move(tabs.c!, { type: "pane", paneId: "right" });
+    await plugin.click(tabs.a!);
+    await plugin.click(tabs.c!);
+    const side = world.sidePaneId!;
+    await plugin.click(boardOf("c")!.id);
+
+    const newTab = await plugin.open(NEW_TAB, side);
+    expect(world.front("right")?.id).toBe(newTab);
+    expect(world.front("main")?.id).toBe(tabs.a);
+    expect(world.front(side)?.id).toBe(boardOf("a")!.id);
+    expect(boardOf("c")).toBeUndefined();
+
+    await plugin.click(tabs.c!);
+    expect(world.front(side)?.id).toBe(boardOf("c")!.id);
+  });
+
+  it("stays in the canvas's pane when it was opened there: a new agent, or a page over another tab", async () => {
+    const { world, plugin, tabs, boardOf, canvasPane } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    const side = canvasPane()!.id;
+    await plugin.click(boardOf("a")!.id);
+    const draft = await plugin.open(DRAFT, side);
+    expect(world.panes.map((pane) => pane.id)).toEqual(["main", side]);
+    expect(world.front(side)?.id).toBe(draft);
+    await plugin.close(draft);
+    expect(world.front(side)?.id).toBe(boardOf("a")!.id);
+
+    await plugin.open("paseo/terminal", side);
+    const page = await plugin.open(NEW_TAB, side);
+    // Clicked with the focus on the canvas, it stays there too.
+    await plugin.click(boardOf("a")!.id);
+    await plugin.click(page);
+    expect(world.front(side)?.id).toBe(page);
+    expect(world.front("main")?.id).toBe(tabs.a);
+  });
+
+  it("stays in a pane the user made for it", async () => {
+    const { world, plugin, tabs, boardOf, canvasPane } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    const side = canvasPane()!.id;
+    await plugin.click(boardOf("a")!.id);
+    world.addPane("made");
+    const page = await plugin.open(NEW_TAB, "made");
+    expect(world.front("made")?.id).toBe(page);
+    expect(world.front("main")?.id).toBe(tabs.a);
+    expect(world.front(side)?.id).toBe(boardOf("a")!.id);
+  });
+
+  it("settles where each chat's board is in the other chat's pane", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a"), c: ready("https://ink/c") });
+    world.addPane("right");
+    world.layout.move(tabs.c!, { type: "pane", paneId: "right" });
+    await plugin.click(tabs.a!);
+    await plugin.click(tabs.c!);
+    world.layout.move(boardOf("a")!.id, { type: "pane", paneId: "right" });
+    world.layout.move(boardOf("c")!.id, { type: "pane", paneId: "main" });
+    world.focus(tabs.a!);
+    world.focus(world.add("paseo/file", {}, "right").id);
+
+    const newTab = await plugin.open(NEW_TAB, "right");
+    expect(world.front("right")?.id).toBe(newTab);
+    expect(world.front("main")?.id).toBe(tabs.a);
+  });
+
+  it("gives the board back to its chat after it opened behind the maximized canvas", async () => {
+    const { world, plugin, tabs, boardOf, canvasPane } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    await plugin.maximize(canvasPane()!.id);
+    await plugin.open(NEW_TAB);
+    expect(world.panes).toHaveLength(1);
+    await plugin.click(tabs.a!);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")!.id);
+
+    // One the user closed while it was maximized stays closed.
+    await plugin.maximize(canvasPane()!.id);
+    await plugin.close(boardOf("a")!.id);
+    expect(world.panes).toHaveLength(1);
+  });
+
+  it("leaves a board the user closed closed", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    await plugin.close(boardOf("a")!.id);
+    await plugin.open(DRAFT);
+    await plugin.click(tabs.a!);
+    expect(world.panes).toHaveLength(1);
+    expect(world.browsersOpened).toBe(1);
+  });
+
+  it("leaves the board of a chat still on screen, until that chat goes", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a"), b: OFF });
+    world.addPane("right");
+    const file = world.add("paseo/file", {}, "right");
+    await plugin.click(tabs.a!);
+    const newTab = await plugin.open(DRAFT, "right");
+    expect(world.front(world.sidePaneId!)?.id).toBe(boardOf("a")!.id);
+    expect(world.focusedTabId).toBe(newTab);
+
+    expect(boardOf("a")).toBeDefined();
+
+    // The chat is closed while the new tab keeps the focus: another client archived it, say.
+    await plugin.close(tabs.a!);
+    expect(world.boards()).toHaveLength(0);
+    expect(world.panes.map((pane) => pane.id)).toEqual(["main", "right"]);
+    expect(world.focusedTabId).toBe(newTab);
+    expect(world.tabs.has(file.id)).toBe(true);
+  });
+
+  it("gets the whole width when Paseo opens it in place of the last chat, closed", async () => {
+    const { world, plugin, tabs, agents, boardOf } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    await plugin.close(tabs.a!);
+    expect(world.front("main")?.panelId).toBe(NEW_TAB);
+    expect(world.panes).toHaveLength(1);
+    expect(world.boards()).toHaveLength(0);
+
+    // The chat opened again has its board again.
+    await plugin.click(world.add(CHAT_PANEL, { agentId: agents.a! }).id);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")?.id);
+  });
+
+  it("is watched for only while a canvas is open", async () => {
+    const { world, plugin, tabs } = setUp({ a: ready("https://ink/a"), b: OFF });
+    const own = world.add(BROWSER_PANEL, { browserId: "the-user's-own" });
+    await plugin.click(tabs.b!);
+    expect(world.listening).toBe(0);
+    await plugin.click(tabs.a!);
+    expect(world.listening).toBe(1);
+    await plugin.open(DRAFT);
+    expect(world.listening).toBe(0);
+    expect(world.tabs.has(own.id)).toBe(true);
+  });
+
+  it("is left alone where panes are not side by side", async () => {
+    const { world, plugin, tabs, boardOf } = setUp({ a: ready("https://ink/a") });
+    await plugin.click(tabs.a!);
+    unwatchNewTabs(world.layout);
+    await plugin.open(DRAFT);
+    expect(world.front(world.panes[1]!.id)?.id).toBe(boardOf("a")!.id);
+
+    // Side by side again, from the chat's next turn in front.
+    await plugin.click(tabs.a!);
+    await plugin.open(DRAFT);
+    expect(world.panes).toHaveLength(1);
   });
 });

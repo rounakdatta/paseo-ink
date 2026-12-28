@@ -1,8 +1,8 @@
 import { useRpc, useSubscription, useWorkspaceLayout, type PluginWorkspaceLayout } from "@getpaseo/plugin/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { canvasWatch, enableRpc, type CanvasState } from "../shared/rpc";
 import { knownBrowsers, rememberedBrowser } from "./browsers";
-import { canvasOnShow, CARD_PANEL, CHAT_PANEL, chatsOnScreen, followChat, PANEL_ID, putAway, shouldFollow, showCanvas, type FollowMark } from "./follow";
+import { canvasOnShow, CARD_PANEL, CHAT_PANEL, chatsOnScreen, followChat, PANEL_ID, putAway, shouldFollow, showCanvas, unwatchNewTabs, watchNewTabs, type FollowMark } from "./follow";
 
 export { CARD_PANEL, PANEL_ID };
 
@@ -80,12 +80,22 @@ export function useFollowChat(workspaceId: string, agentId: string, state: Canva
   const off = state?.phase === "off";
   const enabled = sideBySide(host);
   const followed = useRef<FollowMark | null>(null);
+  // Paseo freezes a hidden chat. Shown again, it is followed afresh: what its pill saw last may be long gone.
+  const [shown, setShown] = useState(0);
+  useLayoutEffect(() => {
+    setShown((times) => times + 1);
+    return () => {
+      followed.current = null;
+    };
+  }, []);
   useEffect(() => {
     const current = latest.current;
     const last = followed.current;
-    const now = chatTabId && current ? { tabId: chatTabId, off, onShow, screen } : null;
+    const now = enabled && chatTabId && current ? { tabId: chatTabId, off, onShow, screen } : null;
     followed.current = now;
-    if (!now || !current || !enabled || !shouldFollow(last, now)) return;
+    if (enabled) watchNewTabs(layout);
+    else unwatchNewTabs(layout);
+    if (!now || !current || !shouldFollow(last, now)) return;
     followChat(layout, { agentId, chatTabId: now.tabId, boardUrl: current.boardUrl, off: current.phase === "off", focusAfter: now.tabId, putAway: putAway(last, now) });
-  }, [layout, agentId, chatTabId, onShow, screen, known, off, enabled]);
+  }, [layout, agentId, chatTabId, onShow, screen, known, off, enabled, shown]);
 }
