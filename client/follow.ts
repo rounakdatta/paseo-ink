@@ -1,5 +1,6 @@
 // The canvas belongs to the chat. When a chat takes focus, the pane beside it shows that chat's
-// board; a chat without a canvas on show (off, or put away by closing it) gets the whole width.
+// board; a chat without a canvas on show (off, or put away by closing it) gets the whole width, and
+// so does a new tab, a chat to be. A file or a terminal opened over a chat leaves its canvas there.
 //
 // Paseo cannot hide a pane, so the pane goes by closing the canvas tabs in it. A canvas the plugin
 // closed that way comes back (its board loads again) when its chat takes focus again; one the user
@@ -12,6 +13,9 @@ import { boardOwners, bringsBack, forgetChat, knownBrowsers, markRestore, markSe
 
 export const CHAT_PANEL = "paseo/agent";
 export const BROWSER_PANEL = "paseo/browser";
+/** A new tab, and the new agent it becomes until its first message is sent. */
+const NEW_TAB_PANEL = "paseo/new_tab";
+const DRAFT_PANEL = "paseo/draft";
 export const PANEL_ID = "canvas";
 /** The canvas card as the layout names it: the plugin's id, then the panel's. */
 export const CARD_PANEL = `ink/${PANEL_ID}`;
@@ -192,6 +196,63 @@ export function followChat(
   // Turned off: when it is on again, it shows as a canvas never shown here.
   if (off && !explicit) forgetChat(agentId);
   return step;
+}
+
+/** Gives the new tab in focus, if one is, the whole width, as a chat whose canvas is off gets it. */
+function followNewTab(layout: PluginWorkspaceLayout, before: PluginWorkspaceLayoutState, now: PluginWorkspaceLayoutState): void {
+  const newTab = now.tabs.find((tab) => tab.id === now.focusedTabId);
+  if (newTab?.panelId !== NEW_TAB_PANEL && newTab?.panelId !== DRAFT_PANEL) return;
+  // The page opens where the focus was: opened over a canvas, it goes to that canvas's chat instead.
+  if (newTab.panelId === NEW_TAB_PANEL && !before.tabs.some((tab) => tab.id === newTab.id)) {
+    const covered = now.tabs.find((tab) => tab.id === before.focusedTabId && tab.paneId === newTab.paneId);
+    const paneId = covered ? chatPaneOf(now, covered) : null;
+    try {
+      if (paneId) layout.move(newTab.id, { type: "pane", paneId });
+    } catch {
+      // It stays where Paseo put it.
+    }
+  }
+  followChat(layout, { agentId: newTab.id, chatTabId: newTab.id, boardUrl: null, off: true, focusAfter: newTab.id });
+}
+
+/** The pane of the chat this canvas tab belongs to, if it is another pane. */
+function chatPaneOf(state: PluginWorkspaceLayoutState, canvas: PluginLayoutTab): string | null {
+  const agentId = canvas.panelId === CARD_PANEL ? canvas.params.agentId : boardOwners().get(String(canvas.params.browserId));
+  const chatTabId = agentId ? chatTabOf(state, String(agentId)) : null;
+  const paneId = state.tabs.find((tab) => tab.id === chatTabId)?.paneId ?? null;
+  return paneId === canvas.paneId ? null : paneId;
+}
+
+/** Ends each workspace's watch for new tabs. */
+const watches = new WeakMap<PluginWorkspaceLayout, () => void>();
+
+/**
+ * While a canvas is open in this workspace, a new tab that takes focus gets the whole width. It has
+ * no pill to see to that, and Paseo freezes a chat's pill once another tab covers the chat, so the
+ * watch goes on without them. Paseo ends it when it stops the plugin.
+ */
+export function watchNewTabs(layout: PluginWorkspaceLayout): void {
+  let now = layout.get();
+  if (watches.has(layout) || !hasCanvas(now)) return;
+  const follow = () => {
+    const before = now;
+    now = layout.get();
+    followNewTab(layout, before, now);
+    if (!hasCanvas(layout.get())) unwatchNewTabs(layout);
+  };
+  // Paseo may still be placing the tab when it tells listeners: that is done first.
+  watches.set(layout, layout.subscribe(() => void Promise.resolve().then(follow)));
+}
+
+/** Where panes are not side by side, a new tab leaves the canvas alone. */
+export function unwatchNewTabs(layout: PluginWorkspaceLayout): void {
+  watches.get(layout)?.();
+  watches.delete(layout);
+}
+
+function hasCanvas({ tabs }: PluginWorkspaceLayoutState): boolean {
+  const boards = knownBrowsers();
+  return tabs.some((tab) => tab.panelId === CARD_PANEL || (tab.panelId === BROWSER_PANEL && boards.has(String(tab.params.browserId))));
 }
 
 /** The chat's tab in a main pane: the focused one when the chat is open more than once. */
