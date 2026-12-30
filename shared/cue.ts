@@ -4,9 +4,9 @@
 
 export const CUE_KIND = "ink-cue";
 
-const MARKER = /^\[ink:(on|ask|public)\]\n/;
+const MARKER = /^\[ink:(on|ask|public|continue)\]\n/;
 
-export type CueKind = "on" | "ask" | "public";
+export type CueKind = "on" | "ask" | "public" | "continue";
 
 export function cue(kind: CueKind, body: string): string {
   return `[ink:${kind}]\n${body}`;
@@ -54,6 +54,7 @@ export function cueRow(item: { text: string; messageId?: string }): CueRowData |
       ? { kind: "ask", line: `Question on the canvas: ${JSON.stringify(ask.question)}`, detail: ask.marked ? `Marked: ${ask.marked}` : null }
       : { kind: "ask", line: "A question was pinned to the canvas", detail: parsed.body };
   }
+  if (parsed.kind === "continue") return { kind: "continue", line: "Canvas moved here · reading the handover", detail: null };
   if (parsed.kind === "public") return { kind: "public", line: "The canvas is not private; drawing waits", detail: null };
   return { kind: "on", line: "Canvas on: drawing this chat's system beside the conversation", detail: null };
 }

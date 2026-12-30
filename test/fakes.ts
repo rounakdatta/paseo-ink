@@ -265,6 +265,9 @@ export class FakePaseo {
   /** What reached the chat. */
   readonly landed: Sent[] = [];
   private readonly receipts = new Set<string>();
+  readonly running = new Set<string>();
+  readonly entries: { turnId: string; item: { type: string; text: string } }[] = [];
+  readonly paths = new Map<string, string>();
   readonly deleted = new Set<string>();
   readonly archived = new Set<string>();
   /**
@@ -304,8 +307,12 @@ export class FakePaseo {
             throw error;
           }
         },
+        timeline: { refetch: async () => ({ entries: this.entries }) },
         refresh: async () =>
-          this.deleted.has(agentId) ? null : { agent: { id: agentId, archivedAt: this.archived.has(agentId) ? new Date().toISOString() : null }, project: null },
+          this.deleted.has(agentId) ? null : { agent: {
+            id: agentId, title: "Chat " + agentId, cwd: this.paths.get(agentId) ?? process.cwd(),
+            status: this.running.has(agentId) ? "running" : "idle",
+            archivedAt: this.archived.has(agentId) ? new Date().toISOString() : null }, project: null },
       }),
     },
   } as unknown as PaseoApi;
@@ -324,6 +331,7 @@ export interface Harness {
   state(): CanvasState;
   record(): BoardRecord | undefined;
   prQueries: PrRef[][];
+  rpc<T>(contract: { input: { parse(x: unknown): unknown }; output: { parse(x: unknown): T } }, input: unknown): Promise<T>;
   enable(agentId?: string): Promise<CanvasState>;
   disable(agentId?: string): Promise<CanvasState>;
   hook(name: "agent.archive.after" | "agent.turn.after" | "agent.close.after", agentId?: string): Promise<void>;
@@ -412,6 +420,7 @@ export async function harness(
       }
     },
     prQueries,
+    rpc: async (contract, input) => contract.output.parse(await handlers.get(contract)!(contract.input.parse(input), context)),
     enable: async (agentId = AGENT) => (await handlers.get(enableRpc)!({ agentId }, context)) as CanvasState,
     disable: async (agentId = AGENT) => (await handlers.get(disableRpc)!({ agentId }, context)) as CanvasState,
     hook: async (name, agentId = AGENT) => {

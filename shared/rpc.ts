@@ -38,3 +38,37 @@ export const enableRpc = defineRpc({ name: "ink.canvas.enable", input: AgentInpu
 
 /** Turns the canvas off. The board stays in the user's Ink account. */
 export const disableRpc = defineRpc({ name: "ink.canvas.disable", input: AgentInput, output: CanvasStateSchema });
+
+// Only chat handles and labels go in the picker. The epoch prevents a stale picker
+// from taking a *different* canvas that has since come to this chat.
+export const SourceSchema = z.object({
+  agentId: z.string().min(1).max(160),
+  epoch: z.string().min(1).max(64),
+  remote: z.boolean(),
+});
+export type Source = z.infer<typeof SourceSchema>;
+export const ChoiceSchema = SourceSchema.extend({
+  title: z.string().max(180),
+  chat: z.string().max(180),
+  archived: z.boolean(),
+  busy: z.boolean(),
+  updated: z.string(),
+});
+export type Choice = z.infer<typeof ChoiceSchema>;
+export const ChoicesSchema = z.object({
+  choices: z.array(ChoiceSchema),
+  peer: z.string().nullable(),
+  unavailable: z.boolean(),
+});
+export type Choices = z.infer<typeof ChoicesSchema>;
+export const MAX_NOTE = 2000;
+export const PreviewSchema = z.object({ note: z.string().max(MAX_NOTE), error: z.string().nullable() });
+export const listRpc = defineRpc({ name: "ink.canvas.list", input: AgentInput, output: ChoicesSchema });
+export const previewRpc = defineRpc({
+  name: "ink.canvas.preview", input: AgentInput.extend({ source: SourceSchema }), output: PreviewSchema,
+});
+export const continueRpc = defineRpc({
+  name: "ink.canvas.continue",
+  input: AgentInput.extend({ source: SourceSchema, note: z.string().max(MAX_NOTE) }),
+  output: CanvasStateSchema,
+});

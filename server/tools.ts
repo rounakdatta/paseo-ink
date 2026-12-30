@@ -11,6 +11,7 @@ export interface ToolDeps {
   ink: Ink;
   /** The chat's board if the agent may use it right now, or the refusal to give instead. */
   usable(agentId: string): Promise<BoardRecord | AgentToolResult>;
+  during<T>(record: BoardRecord, run: () => Promise<T>): Promise<T>;
   /** Called after a write lands, with the operations written. */
   wrote(record: BoardRecord, ops: Record<string, unknown>[]): void;
 }
@@ -65,7 +66,7 @@ export function canvasTools(deps: ToolDeps): AgentToolDefinition[] {
         const record = await deps.usable(context.agent.id);
         if (!isBoard(record)) return record;
         try {
-          return { text: clip(await deps.ink.read(record.boardId, record.token, input)) };
+          return { text: clip(await deps.during(record, () => deps.ink.read(record.boardId, record.token, input))) };
         } catch (error) {
           return failure(error);
         }
@@ -84,7 +85,7 @@ export function canvasTools(deps: ToolDeps): AgentToolDefinition[] {
         const record = await deps.usable(context.agent.id);
         if (!isBoard(record)) return record;
         try {
-          const result = await deps.ink.write(record.boardId, record.token, { summary: input.summary, ops: input.ops });
+          const result = await deps.during(record, () => deps.ink.write(record.boardId, record.token, input));
           deps.wrote(record, input.ops);
           return { text: JSON.stringify(result) };
         } catch (error) {
@@ -123,7 +124,7 @@ export function canvasTools(deps: ToolDeps): AgentToolDefinition[] {
         const record = await deps.usable(context.agent.id);
         if (!isBoard(record)) return record;
         try {
-          await deps.ink.answerAsk(record.boardId, record.token, input.askId, input.responseIds.map((id) => id.replace(/^#/, "")));
+          await deps.during(record, () => deps.ink.answerAsk(record.boardId, record.token, input.askId, input.responseIds.map((id) => id.replace(/^#/, ""))));
           return { text: "Closed. The asker's \"jump to reply\" lands on your answer." };
         } catch (error) {
           return failure(error);

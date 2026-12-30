@@ -21,7 +21,7 @@ export default function ink(client: PluginClientContext) {
     client.addCommandCenterItem({
       id: "open",
       context: "agent",
-      title: "Open this chat's canvas",
+      title: "Open or create this chat's canvas",
       icon: "PanelRight",
       keywords: ["canvas", "ink", "board", "architecture", "diagram"],
       // As the pill does: on if it is off, then beside the chat. A canvas that is on already is only

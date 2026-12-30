@@ -1,4 +1,4 @@
-// The pill above every chat's composer: one tap turns the canvas on and opens it beside the chat.
+// The pill above every chat's composer: open its board or choose a canvas for an empty chat.
 // While the chat is visible, it also keeps the pane beside it this chat's, or none (follow.ts).
 
 import { useWorkspaceLayout, type PluginComposerPillItemProps } from "@getpaseo/plugin/client";
@@ -6,6 +6,7 @@ import { ComposerPill, useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
 import type { CanvasState } from "../shared/rpc";
 import { openCanvas, useCanvas, useEnable, useFollowChat } from "./canvas";
+import { CanvasPicker } from "./picker";
 
 function labelFor(phase: CanvasState["phase"]): string {
   switch (phase) {
@@ -20,7 +21,7 @@ function labelFor(phase: CanvasState["phase"]): string {
   }
 }
 
-export function CanvasPill({ agentId, workspaceId, layout: host }: PluginComposerPillItemProps) {
+export function CanvasPill({ agentId, workspaceId, layout: host, openPopover }: PluginComposerPillItemProps) {
   const { state, failed } = useCanvas(agentId);
   const enable = useEnable();
   const layout = useWorkspaceLayout(workspaceId);
@@ -35,9 +36,10 @@ export function CanvasPill({ agentId, workspaceId, layout: host }: PluginCompose
     <ComposerPill
       icon={on ? "PanelRight" : "PenTool"}
       label={labelFor(phase)}
-      title={on ? state?.message ?? "Open this chat's canvas" : "Turn on a canvas for this chat: the agent draws what it builds, beside the chat"}
+      title={on ? state?.message ?? "Open this chat's canvas" : "Create or continue a canvas"}
       disabled={busy}
       onPress={async () => {
+        if (phase === "off" && !state?.boardUrl) return openPopover(CanvasPicker);
         // Off, broken, or still waiting for the claim: (re)start it. The daemon reuses the board when it can.
         let boardUrl = state?.boardUrl ?? null;
         if (phase === "off" || phase === "error" || phase === "claiming") {

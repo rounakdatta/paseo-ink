@@ -5,7 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
 import { z } from "zod";
 
-export const cueRowSchema = z.object({ kind: z.enum(["on", "ask", "public"]), line: z.string(), detail: z.string().nullable() });
+export const cueRowSchema = z.object({ kind: z.enum(["on", "ask", "public", "continue"]), line: z.string(), detail: z.string().nullable() });
 
 export function CueRow({ item, theme }: PluginTimelineItemProps<z.infer<typeof cueRowSchema>>) {
   const { kind, line, detail } = item.data;
