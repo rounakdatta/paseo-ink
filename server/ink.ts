@@ -1,5 +1,5 @@
 // Ink's agent API (https://get.ink/start). Each board is written with its own token, which
-// never leaves this process: agents call the plugin's tools, and the tools call Ink.
+// stays on the server side. Agents call the plugin's tools, and the tools call Ink.
 
 export interface InkBoard {
   id: string;
