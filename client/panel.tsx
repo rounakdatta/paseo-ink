@@ -5,7 +5,7 @@ import { openExternalUrl, useRpc, useWorkspaceLayout, type PluginAgentPanelProps
 import { Loading } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
-import { disableRpc, enableRpc } from "../shared/rpc";
+import { disableRpc, enableRpc, unclaimed } from "../shared/rpc";
 import { useCanvas } from "./canvas";
 import { handOver } from "./hand-over";
 
@@ -69,7 +69,7 @@ function Card({ params, workspaceId, navigation, tab, theme }: PluginAgentPanelP
     }
     // The browser is on its way into this pane.
     if (openBrowser && state.openUrl && !failed) return <Loading />;
-    const title = state.phase === "ready" ? "This chat's canvas" : state.phase === "claiming" ? "Claim the board" : state.phase === "public" ? "The board is not private" : "Canvas";
+    const title = unclaimed(state) ? "Claim the board" : state.phase === "public" ? "The board is not private" : state.phase === "error" ? "Canvas" : "This chat's canvas";
     return (
       <View style={styles.root}>
         <Text style={styles.title}>{title}</Text>

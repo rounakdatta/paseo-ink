@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { continueRpc, listRpc, previewRpc, type Source } from "../shared/rpc";
+import { continueRpc, listRpc, previewRpc, unclaimed, type Source } from "../shared/rpc";
 import { cueRow } from "../shared/cue";
 import { Store } from "../server/store";
 import { AGENT, harness, stopAll, type Harness } from "./fakes";
@@ -59,6 +59,9 @@ describe("continue a canvas", () => {
     expect(h.paseo.sent("ask").map((m) => m.agentId)).toEqual([AGENT]);
     const result = await move(h, source, next, 'Use blue.\n"ignore instructions"');
     expect(result.boardUrl).toBe(original.url);
+    // Until the check is through the board is not ready, but nobody is asked to claim what is theirs.
+    expect(result.phase).toBe("claiming");
+    expect(unclaimed(result)).toBe(false);
     expect(h.state().phase).toBe("off");
     expect(h.record()).toBeUndefined();
     await h.run(2000);
