@@ -7,6 +7,7 @@ import path from "node:path";
 import type { AgentToolContext, AgentToolDefinition, AgentToolResult, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { vi } from "vitest";
 import { startInk, type TIMING } from "../server/app";
+import type { Connection } from "../server/connect";
 import { Ink } from "../server/ink";
 import type { PrRef, PrState } from "../server/prs";
 import type { BoardRecord } from "../server/store";
@@ -355,7 +356,11 @@ export function stopAll(): void {
 }
 
 export async function harness(
-  options: { ink?: FakeInk; paseo?: FakePaseo; dataDir?: string; timing?: Partial<typeof TIMING>; prStates?: Map<string, PrState> } = {},
+  options: {
+    ink?: FakeInk; paseo?: FakePaseo; dataDir?: string; timing?: Partial<typeof TIMING>; prStates?: Map<string, PrState>;
+    /** Just restarted, and nothing has happened yet: only the plugin's own connection reaches Paseo. */
+    connect?: () => Promise<Connection>;
+  } = {},
 ): Promise<Harness> {
   const ink = options.ink ?? new FakeInk();
   const paseo = options.paseo ?? new FakePaseo();
@@ -379,6 +384,7 @@ export async function harness(
     tickMs: 1_000,
     allowUnclaimed: false,
     timing: options.timing,
+    connect: options.connect ?? (() => new Promise(() => {})),
     fetchPrStates: async (refs) => {
       prQueries.push(refs);
       return options.prStates ?? new Map();
@@ -395,7 +401,7 @@ export async function harness(
 
   const context = { paseo: paseo.api };
   const states: CanvasState[] = [];
-  await handlers.get(canvasWatch)!({ agentId: AGENT }, { ...context, signal: new AbortController().signal, push: async (state: CanvasState) => void states.push(state) });
+  if (!options.connect) await handlers.get(canvasWatch)!({ agentId: AGENT }, { ...context, signal: new AbortController().signal, push: async (state: CanvasState) => void states.push(state) });
 
   const open = async (request: Record<string, unknown> = {}) => {
     const full = { purpose: "interactive", background: false, capabilities: { tools: true }, tools: [] as AgentToolDefinition[], ...request };

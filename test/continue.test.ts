@@ -263,6 +263,30 @@ describe("paired servers on a real Unix socket", () => {
     expect(a.ink.created).toBe(1);
   });
 
+  it("finds canvases on a server that has just restarted, before anything happens there", async () => {
+    const { home, away, remote } = await pair();
+    home.stop();
+    const close = vi.fn();
+    const connect = vi.fn(async () => ({ api: home.paseo.api, close }));
+    connect.mockRejectedValueOnce(new Error("not listening yet"));
+    const h = await harness({ ...home, connect });
+    await away.run(900);
+    await pause(25);
+    await away.run(100);
+    await pause(25);
+    await h.run(3000);
+    await pause(25);
+    expect((await list(away)).choices).toEqual([remote]);
+    expect((await move(away, remote)).phase).toBe("claiming");
+    expect(h.record()).toBeUndefined();
+    expect(connect).toHaveBeenCalledTimes(2);
+    // Paseo hands its own over: the plugin's is not needed any more.
+    expect(close).not.toHaveBeenCalled();
+    await h.hook("agent.turn.after");
+    await h.run(30_000);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("offline leaves the board where it is and local creation working", async () => {
     const { home, away, remote } = await pair();
     home.stop();

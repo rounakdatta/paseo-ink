@@ -26,7 +26,7 @@ PR chips are checked with the GitHub CLI (`gh`) on the daemon host, signed in to
 - **Handover.** The picker shows chat names. Selecting a board reads up to 48 recent timeline entries for an editable excerpt of assistant replies. The text you keep goes to the receiving chat. Optional pairing via a private Unix socket gives the trusted peer access to project canvas names, previews and moves. See the README for setup.
 - **Your agent's model provider.** What the agent reads from the board and the questions pinned on it become part of the conversation, so they go to the chat's model provider like any other tool result.
 - **GitHub.** For PR chips the plugin runs `gh api graphql` on the daemon host, to read the state of the PRs linked on the board.
-- **Paseo.** The plugin gives its tools to interactive chats. It sends a chat one short message when its canvas is ready, and one per question pinned on the board. It looks up a chat's status to turn its canvas off once the chat is archived or deleted.
+- **Paseo.** The plugin gives its tools to interactive chats. It sends a chat one short message when its canvas is ready, and one per question pinned on the board. It looks up a chat's status to turn its canvas off once the chat is archived or deleted. After a restart it connects to its own daemon, with the address and password Paseo gives every plugin, until Paseo hands it a connection.
 
 ## Limits
 

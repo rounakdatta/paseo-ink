@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import type { AgentToolResult, PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { cue } from "../shared/cue";
 import { canvasWatch, continueRpc, disableRpc, enableRpc, listRpc, previewRpc, type CanvasState } from "../shared/rpc";
+import { connect, type Connection } from "./connect";
 import { handoffs } from "./continue";
 import { readPeer } from "./peer";
 import { deliver } from "./deliver";
@@ -49,6 +50,7 @@ export interface InkOptions {
   /** Throwaway development daemons only: unclaimed boards count as private. */
   allowUnclaimed?: boolean;
   timing?: Partial<typeof TIMING>;
+  connect?: () => Promise<Connection>;
 }
 
 /** Boards start with a neutral title: until it is claimed, anyone with a board's link can read it. */
@@ -142,8 +144,14 @@ export function startInk(server: PluginServerContext, options: InkOptions = {}) 
   let stopped = false;
 
   let paseo: PaseoApi | null = null;
+  /** The plugin's own connection stands in until Paseo hands over its API, and a little longer: an answer may still be on its way. */
+  let own: Connection | null = null;
+  let handed = false;
   const adopt = (api: PaseoApi | undefined) => {
-    if (api) paseo = api;
+    if (!api) return;
+    paseo = api;
+    if (!handed) later(30_000, () => own?.close());
+    handed = true;
   };
 
   const warnedAt = new Map<string, number>();
@@ -715,8 +723,24 @@ export function startInk(server: PluginServerContext, options: InkOptions = {}) 
   const timer = setInterval(() => void tick(), options.tickMs ?? 4_000);
   void tick();
 
+  const reachPaseo = async (retryMs = 1_000): Promise<void> => {
+    if (stopped || handed) return;
+    try {
+      const connection = await (options.connect ?? connect)();
+      if (stopped || handed) return connection.close();
+      own = connection;
+      paseo = connection.api;
+      void tick();
+    } catch (error) {
+      warnEvery("connect", 30 * 60_000, "not connected to Paseo yet", { error: errorText(error) });
+      later(retryMs, () => void reachPaseo(Math.min(2 * retryMs, 60_000)));
+    }
+  };
+  void reachPaseo();
+
   return () => {
     stopped = true;
+    own?.close();
     transfers.close();
     clearInterval(timer);
     for (const loop of asksLoops.values()) loop.controller.abort();
