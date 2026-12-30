@@ -399,6 +399,20 @@ describe("questions pinned on the board", () => {
     expect(paseo.sent("ask").map((sent) => sent.messageId)).toEqual([`ink-ask-${ink.board().id}-ask_down`]);
   });
 
+  it("reach the chat after a restart, before anything else happens there", async () => {
+    const h = await harness();
+    await readyChat(h);
+    h.stop();
+    const close = vi.fn();
+    const again = await harness({ ...h, connect: async () => ({ api: h.paseo.api, close }) });
+    await again.run(5_000);
+    h.ink.pin({ id: "ask_after", question: "Does it retry?" });
+    await again.run(5_000);
+    expect(h.paseo.sent("ask").map((sent) => sent.messageId)).toEqual([`ink-ask-${h.ink.board().id}-ask_after`]);
+    again.stop();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("whose send failed just before a restart still reach the chat", async () => {
     const ink = new FakeInk();
     const paseo = new FakePaseo();
