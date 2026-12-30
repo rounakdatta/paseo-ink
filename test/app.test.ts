@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_TITLE, TIMING } from "../server/app";
 import { REFUSALS, TOOL_NAMES } from "../server/tools";
+import { unclaimed } from "../shared/rpc";
 import { AGENT, FakeInk, FakePaseo, harness, stopAll, type Harness } from "./fakes";
 
 beforeEach(() => {
@@ -42,6 +43,7 @@ describe("turning the canvas on", () => {
     expect(board.title).toBe(BOARD_TITLE);
     expect(first).toMatchObject({ phase: "claiming", openUrl: `https://ink.test/board/${board.id}?claim=1` });
     expect(second).toEqual(first);
+    expect(unclaimed(first)).toBe(true);
 
     expect(await h.call("ink_canvas_read")).toEqual(refused(REFUSALS.claiming));
     await h.run(10 * 60_000);

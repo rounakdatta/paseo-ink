@@ -4,14 +4,13 @@
 import { useWorkspaceLayout, type PluginComposerPillItemProps } from "@getpaseo/plugin/client";
 import { ComposerPill, useToast } from "@getpaseo/plugin/client/ui";
 import { useState } from "react";
-import type { CanvasState } from "../shared/rpc";
+import { unclaimed, type CanvasState } from "../shared/rpc";
 import { openCanvas, useCanvas, useEnable, useFollowChat } from "./canvas";
 import { CanvasPicker } from "./picker";
 
-function labelFor(phase: CanvasState["phase"]): string {
-  switch (phase) {
-    case "claiming":
-      return "Canvas · claim it";
+function labelFor(state: CanvasState | null): string {
+  if (state && unclaimed(state)) return "Canvas · claim it";
+  switch (state?.phase) {
     case "public":
       return "Canvas · not private";
     case "error":
@@ -35,7 +34,7 @@ export function CanvasPill({ agentId, workspaceId, layout: host, openPopover }: 
   return (
     <ComposerPill
       icon={on ? "PanelRight" : "PenTool"}
-      label={labelFor(phase)}
+      label={labelFor(state)}
       title={on ? state?.message ?? "Open this chat's canvas" : "Create or continue a canvas"}
       disabled={busy}
       onPress={async () => {

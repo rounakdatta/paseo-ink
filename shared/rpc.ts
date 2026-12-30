@@ -24,6 +24,9 @@ export const CanvasStateSchema = z.object({
 });
 export type CanvasState = z.infer<typeof CanvasStateSchema>;
 
+/** The user still has to claim this board. One that moved here is claimed already: it is only being checked. */
+export const unclaimed = (state: CanvasState): boolean => state.phase === "claiming" && state.openUrl !== state.boardUrl;
+
 const AgentInput = z.object({ agentId: z.string().min(1) });
 
 /** The canvas of one chat, now and on every change. `attempt` only makes the app subscribe again. */
